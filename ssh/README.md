@@ -193,6 +193,105 @@ Expanded Security Maintenance for Applications is not enabled.
 Last login: Sun Dec  6 20:56:21 2026 from 10.47.229.241
 ```
 
+## How SSH keys work
+
+Two different kinds of keys are involved, and they do two different jobs.
+
+| | My key pair | Server host key |
+|---|---|---|
+| Purpose | Proves **who I am** (the user) | Proves **which server** I am talking to |
+| Created by | Me, with `ssh-keygen` on my local machine | OpenSSH on the VM, automatically when it was installed |
+| Private part | `~/.ssh/id_ed25519` (local machine) | `/etc/ssh/ssh_host_ed25519_key` (VM) |
+| Public part | `~/.ssh/id_ed25519.pub` (local machine) | `/etc/ssh/ssh_host_ed25519_key.pub` (VM) |
+| Public part is stored in | VM: `~/.ssh/authorized_keys` (added by `ssh-copy-id`) | Local machine: `~/.ssh/known_hosts` (saved after I answer `yes` on first connection) |
+
+```text
+Local ~/.ssh/id_ed25519.pub  ------------------>  VM ~/.ssh/authorized_keys
+VM /etc/ssh/ssh_host_*.pub   ------------------>  Local ~/.ssh/known_hosts
+```
+
+In short: `authorized_keys` holds my public key on the server, and `known_hosts` holds the server's host key on my machine.
+
+### Which keys stay fixed and which can be recreated
+
+- **Host keys in `/etc/ssh/`** belong to a machine that runs an SSH server (the VM, or my own machine if `openssh-server` is installed). They are created once and are not meant to be changed. If they are replaced, every client that saved the old one in `known_hosts` gets the `REMOTE HOST IDENTIFICATION HAS CHANGED` warning.
+- **My own key pair from `ssh-keygen`** can be deleted and created again at any time. After creating a new one, its public key has to be added to the server again with `ssh-copy-id`, and the old public key can be removed from the server's `authorized_keys`.
+
+### What happens when the VM's IP changes
+
+- The keys stay the same. SSH does not generate anything new.
+- `known_hosts` stores entries per IP address. On the new IP, SSH asks once to trust the server (`yes`) and saves the **same host key** under the new IP.
+- No password is needed, because the VM's `authorized_keys` already contains my public key (it is tied to the user account, not the IP), and the matching private key is saved on my local machine.
+- `ssh-copy-id` does not need to be run again. It is only needed again if the VM is reinstalled or `authorized_keys` is deleted.
+- If SSH shows `REMOTE HOST IDENTIFICATION HAS CHANGED`, the host key stored for that IP no longer matches (for example the VM was reinstalled, or the IP now belongs to another device). The old entry can be removed with `ssh-keygen -R <ip>`.
+
+### Verifying the host key
+
+On the VM, show the server's host public key:
+
+```bash
+cat /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+On my local machine, the same key is stored in `~/.ssh/known_hosts`. The entry can be found by IP, and fingerprints can be compared:
+
+```bash
+ssh-keygen -l -F <vm-ip>
+```
+
+The key part (`AAAA...`) of the VM's `ssh_host_ed25519_key.pub` matches the ed25519 entry in `known_hosts`. Compare keys of the same type only (ed25519 with ed25519). On Ubuntu the host names in `known_hosts` are hashed (`|1|...`), so lines do not start with the IP.
+
+## SSH config shortcut (`~/.ssh/config`)
+
+The client-side file `~/.ssh/config` lets me give a server a nickname, so I do not have to type the user, IP address and port every time. It exists only on my local machine, and nothing changes on the server.
+
+Create the file on the local machine:
+
+```bash
+nano ~/.ssh/config
+```
+
+```text
+Host myvm
+    HostName <vm-ip>
+    User server
+    Port 22
+```
+
+| Line | Meaning |
+|------|---------|
+| `Host myvm` | The nickname I type after `ssh` |
+| `HostName` | The real IP address (or domain) of the VM |
+| `User` | The username on the VM |
+| `Port` | The port to connect to (22 is the default) |
+
+SSH only trusts the file if it is not writable by others, so set the permissions:
+
+```bash
+chmod 600 ~/.ssh/config
+```
+
+Now this:
+
+```bash
+ssh server@<vm-ip> -p 22
+```
+
+becomes:
+
+```bash
+ssh myvm
+```
+
+To confirm SSH read the config file, run `ssh -v myvm` and look for `Applying options for myvm` in the output.
+
+Why it is useful:
+
+- If the VM's IP changes, only the `HostName` line has to be updated.
+- It also works with other commands, such as `scp file.txt myvm:/tmp/`.
+- Each server can have its own `Host` block with its own IP, user and port.
+- The login method does not change: with my public key in the server's `authorized_keys`, no password is asked.
+
 ## Troubleshooting: NAT vs Bridged
 
 The way I connect depends on the VirtualBox network mode.
@@ -212,6 +311,8 @@ The way I connect depends on the VirtualBox network mode.
 - Port forwarding: host port 2222 is the entry point, guest port 22 is where sshd listens.
 - Why `localhost -p 2222` works in NAT mode but the VM's `10.0.2.15` does not.
 - Public/private key authentication and what `ssh-copy-id` does.
+- The difference between my key (stored in the server's `authorized_keys`) and the server's host key (stored in my `known_hosts`).
+- Why a new IP only asks to trust the server again, but does not need a password or a new key.
 - Key-based login is stronger than passwords: the private key never leaves my machine and no secret is sent over the network when logging in, so there is nothing to guess or brute-force like a password.
 
 ## Security notes

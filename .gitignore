@@ -1,0 +1,31 @@
+# SSH keys (never commit private keys)
+id_rsa
+id_ed25519
+id_ecdsa
+*.pem
+*.ppk
+*.key
+
+# SSH folder and config
+.ssh/
+known_hosts
+authorized_keys
+
+# Logs and session recordings
+*.log
+*.cast
+
+# Unedited screenshots (keep only the blurred ones)
+images/original/
+*-raw.png
+
+# Secrets (e.g. OverTheWire Bandit passwords)
+bandit-passwords*
+secrets*
+.env
+
+# Editor and OS files
+.DS_Store
+*.swp
+*~
+.vscode/
